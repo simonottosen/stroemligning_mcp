@@ -37,6 +37,8 @@ QUESTIONS = (
 )
 OPTIONAL_BOOLEANS = ("certification", "guaranteesOfOrigin", "includeDiscounts")
 ELIGIBILITY_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}\Z")
+MAX_ANNUAL_KWH = 1_000_000
+MAX_ELIGIBILITY_ANSWERS = 64
 
 
 def normalize_profile(profile):
@@ -50,7 +52,7 @@ def normalize_profile(profile):
         if key == "annualExportKwh" and profile.get("sellSolar") is False:
             continue
         if key in ("annualImportKwh", "annualExportKwh") and value is not None:
-            valid = type(value) is int and value >= 0
+            valid = type(value) is int and 0 <= value <= MAX_ANNUAL_KWH
         else:
             valid = any(type(value) is type(choice) and value == choice for choice, *_ in options or ())
         if valid:
@@ -74,7 +76,7 @@ def normalize_profile(profile):
 
     if "eligibility" in profile:
         eligibility = profile["eligibility"]
-        if isinstance(eligibility, dict) and all(
+        if isinstance(eligibility, dict) and len(eligibility) <= MAX_ELIGIBILITY_ANSWERS and all(
             ELIGIBILITY_ID.fullmatch(key) and type(value) is bool for key, value in eligibility.items()
         ):
             answers["eligibility"] = dict(eligibility)

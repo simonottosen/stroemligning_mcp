@@ -25,6 +25,17 @@ PROFILE = {
 
 
 class CatalogueTests(unittest.IsolatedAsyncioTestCase):
+    async def test_upstream_request_does_not_log_profile_or_key(self):
+        with self.assertNoLogs(level="INFO"):
+            with self.assertRaises(UpstreamError):
+                await self.mock_fetch(PROFILE, lambda request: httpx.Response(401))
+
+    async def test_oversized_catalogue_is_rejected(self):
+        with patch("stromligning.MAX_CATALOGUE_BYTES", 3):
+            with self.assertRaises(UpstreamError) as error:
+                await self.mock_fetch(PROFILE, lambda request: httpx.Response(200, content=b"[123]"))
+        self.assertEqual(error.exception.code, "incomplete_data")
+
     async def mock_fetch(self, profile, handler):
         client = httpx.AsyncClient
         transport = httpx.MockTransport(handler)

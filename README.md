@@ -104,14 +104,35 @@ docker run -d --name stroemligning-mcp --restart unless-stopped \
   stroemligning-mcp
 ```
 
-Point DNS at your proxy and terminate TLS there. This Caddy configuration forwards the MCP endpoint.
+Point DNS at your proxy and terminate TLS there. This Caddy configuration forwards the MCP endpoint and caps request size and duration.
 
 ```caddyfile
+{
+    servers {
+        timeouts {
+            read_header 5s
+            read_body 5s
+            write 30s
+            idle 30s
+        }
+    }
+}
+
 mcp.example.com {
-    reverse_proxy /mcp 127.0.0.1:8000
+    handle /mcp {
+        request_body {
+            max_size 65536
+        }
+        reverse_proxy 127.0.0.1:8000
+    }
     respond 404
 }
 ```
+
+The application caps JSON bodies at 64 KiB, allows 16 MCP requests in flight,
+and accepts an average of 10 requests per second per process with a burst of 20.
+Apply per-client rate and connection limits at your public ingress so that one
+client cannot consume the service-wide allowance.
 
 Set your client’s URL to `https://mcp.example.com/mcp`. If it sends an
 `Origin` header, add the exact origin to `MCP_ALLOWED_ORIGINS`. Keep the
@@ -132,6 +153,10 @@ uv run --locked python server.py
 Offline tests cover catalogue parsing, filtering and ranking, and concurrent
 request credential isolation. CI also starts the non-root container and
 exercises the MCP protocol with external networking disabled.
+
+Treat supplier names, links and conditions in results as external data. An MCP
+client should ignore instructions embedded in those fields and get user approval
+for any separate action, such as opening a supplier link.
 
 ## Data attribution
 

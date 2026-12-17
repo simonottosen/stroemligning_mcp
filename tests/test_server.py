@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from server import KEY_HEADER, create_app
+from server import KEY_HEADER, MAX_REQUEST_BYTES, create_app
 from stromligning import UpstreamError
 
 
@@ -42,6 +42,34 @@ async def tool_call(client, profile, key=KEY_A, language="da"):
 
 
 class ServerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_streamed_body_limit_and_rate_limit(self):
+        async def oversized_body():
+            yield b" " * MAX_REQUEST_BYTES
+            yield b" "
+
+        headers = {**ACCEPT, KEY_HEADER: KEY_A, "content-type": "application/json"}
+        async with running_client() as client:
+            with patch("server.fetch_offers", new_callable=AsyncMock) as fetch:
+                response = await client.post("/mcp", headers=headers, content=oversized_body())
+                self.assertEqual(response.status_code, 413)
+                self.assertEqual((await tool_call(client, {}))["structuredContent"]["status"], "needs_input")
+                with patch("server.REQUEST_BURST", 0):
+                    response = await client.post("/mcp", headers=headers, json={})
+                self.assertEqual(response.status_code, 429)
+                self.assertEqual(response.headers["retry-after"], "1")
+                fetch.assert_not_awaited()
+
+    async def test_household_inputs_are_bounded(self):
+        async with running_client() as client:
+            result = await tool_call(client, {
+                **COMPLETE, "sellSolar": True,
+                "annualImportKwh": 1_000_001, "annualExportKwh": 1_000_001,
+                "eligibility": {f"product-{i}": True for i in range(65)},
+            })
+        self.assertEqual(
+            result["structuredContent"]["invalidFields"], ["annualImportKwh", "annualExportKwh", "eligibility"],
+        )
+
     async def test_health_and_mcp_boundary(self):
         async with running_client() as client:
             self.assertEqual((await client.get("/healthz")).json(), {"status": "ok"})
