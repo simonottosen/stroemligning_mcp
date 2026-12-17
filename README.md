@@ -6,6 +6,65 @@ Danish or English, or pass a household profile directly to the
 group for one metering point over 12 months. Results include VAT, billing terms,
 and any conditions that could change the choice.
 
+## Connect to the hosted server
+
+These examples use the hosted endpoint at `https://stroemligning.simonottosen.dk/mcp`.
+Create a dedicated Strømligning API key and save it as `STROEMLIGNING_API_KEY`.
+Each client sends that key in the `X-Stromligning-Api-Key` header. Keep the key
+in your local environment or secret store. The server operator receives the
+credential, so use a dedicated key that you can revoke.
+[Strømligning API key settings](https://stromligning.dk/bruger/api-noegler)
+
+### Claude Code
+
+Add the server to `.mcp.json` in your project root and launch Claude Code
+with `STROEMLIGNING_API_KEY` in its environment. Use `/mcp` to check the
+connection. [Claude Code MCP setup](https://code.claude.com/docs/en/mcp)
+
+```json
+{
+  "mcpServers": {
+    "stroemligning": {
+      "type": "http",
+      "url": "https://stroemligning.simonottosen.dk/mcp",
+      "headers": {
+        "X-Stromligning-Api-Key": "${STROEMLIGNING_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+### Codex
+
+Add the server to `~/.codex/config.toml` and launch Codex with
+`STROEMLIGNING_API_KEY` in its environment. Use `/mcp` to check the
+connection. [Codex MCP setup](https://developers.openai.com/codex/mcp)
+
+```toml
+[mcp_servers.stroemligning]
+url = "https://stroemligning.simonottosen.dk/mcp"
+
+[mcp_servers.stroemligning.env_http_headers]
+"X-Stromligning-Api-Key" = "STROEMLIGNING_API_KEY"
+```
+
+### Hermes Agent
+
+Save `STROEMLIGNING_API_KEY` in `~/.hermes/.env` and add the server under
+`mcp_servers` in `~/.hermes/config.yaml`. Start a new Hermes session to
+load it. [Hermes MCP configuration](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/reference/mcp-config-reference.md)
+
+```yaml
+mcp_servers:
+  stroemligning:
+    url: "https://stroemligning.simonottosen.dk/mcp"
+    headers:
+      X-Stromligning-Api-Key: "${STROEMLIGNING_API_KEY}"
+```
+
+## Try a comparison
+
 > Jeg bruger 2.300 kWh i Aarhus, vil kun betale bagud, ingen introtilbud,
 > variabel pris og ingen solceller.
 
