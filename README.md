@@ -150,17 +150,21 @@ The same check covered the DK2 fixed-price ranking and variable offers with
 
 ## Deploy over HTTPS
 
-Build locally or pull an available image from
-`ghcr.io/simonottosen/stroemligning-mcp`. The workflow publishes a
-`sha-<commit>` tag on main and adds a version tag for releases tagged
-`v<version>`. To deploy the local build, bind the backend to loopback and
-allow your public hostname.
+Pull the latest verified `linux/amd64` image from `main`.
+
+```sh
+docker pull ghcr.io/simonottosen/stroemligning-mcp:latest
+```
+
+For repeatable deployments, use a `sha-<commit>` or published `v<version>`
+tag. You can also build locally using the earlier instructions. Bind the
+backend to loopback and allow your public hostname.
 
 ```sh
 docker run -d --name stroemligning-mcp --restart unless-stopped \
   -p 127.0.0.1:8000:8000 \
   -e MCP_ALLOWED_HOSTS=mcp.example.com,127.0.0.1:8000 \
-  stroemligning-mcp
+  ghcr.io/simonottosen/stroemligning-mcp:latest
 ```
 
 Point DNS at your proxy and terminate TLS there. This Caddy configuration forwards the MCP endpoint and caps request size and duration.
