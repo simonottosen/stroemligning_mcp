@@ -1,0 +1,105 @@
+name: Verify and publish image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v[0-9]*']
+
+permissions: {}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v8
+        with:
+          version: '0.13.16'
+      - name: Run offline tests
+        run: |
+          uv sync --locked
+          uv run --offline --no-sync python -m unittest discover -s tests -v
+      - name: Build container
+        run: docker build --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" --tag stroemligning-mcp:verified .
+      - name: Smoke-test without external networking
+        run: |
+          docker run --detach --network none --name mcp-smoke stroemligning-mcp:verified
+          trap 'docker logs mcp-smoke; docker rm -f mcp-smoke' EXIT
+          health_check="from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=2).close()"
+          for attempt in {1..15}; do
+            if docker exec mcp-smoke python -c "$health_check" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec mcp-smoke python -c "$health_check"
+          test "$(docker exec mcp-smoke id -u)" -ne 0
+          docker exec -i mcp-smoke python - <<'PY'
+          import asyncio
+
+          import httpx
+          from mcp import ClientSession
+          from mcp.client.streamable_http import streamable_http_client
+
+          async def main():
+              async with asyncio.timeout(10):
+                  async with httpx.AsyncClient(
+                      headers={"X-Stromligning-Api-Key": "fixture-only-syntactic-token"},
+                  ) as http_client:
+                      async with streamable_http_client(
+                          "http://127.0.0.1:8000/mcp",
+                          http_client=http_client,
+                      ) as (read, write, _):
+                          async with ClientSession(read, write) as session:
+                              await session.initialize()
+                              tools = await session.list_tools()
+                              assert [tool.name for tool in tools.tools] == ["compare_electricity"]
+                              result = await session.call_tool("compare_electricity", {"profile": {}})
+                              assert not result.isError
+                              assert result.structuredContent["status"] == "needs_input"
+                              assert result.structuredContent["field"] == "annualImportKwh"
+
+          asyncio.run(main())
+          PY
+      - name: Save verified image
+        if: github.event_name == 'push'
+        run: docker save stroemligning-mcp:verified | gzip > verified-image.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: verified-image
+          path: verified-image.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: verified-image
+      - name: Publish verified image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker load < verified-image.tar.gz
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/stroemligning-mcp"
+          echo "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag stroemligning-mcp:verified "$image:sha-$GITHUB_SHA"
+          docker push "$image:sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            docker tag stroemligning-mcp:verified "$image:$GITHUB_REF_NAME"
+            docker push "$image:$GITHUB_REF_NAME"
+          fi

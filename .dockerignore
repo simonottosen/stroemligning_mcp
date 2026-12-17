@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!server.py
+!household.py
+!compare.py
+!stromligning.py

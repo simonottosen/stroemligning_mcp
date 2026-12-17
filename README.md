@@ -1,0 +1,143 @@
+# Strømligning MCP
+
+Compare Danish household electricity agreements from an MCP client. Ask in
+Danish or English, or pass a household profile directly to the
+`compare_electricity` tool. It ranks up to three eligible agreements per price
+group for one metering point over 12 months. Results include VAT, billing terms,
+and any conditions that could change the choice.
+
+> Jeg bruger 2.300 kWh i Aarhus, vil kun betale bagud, ingen introtilbud,
+> variabel pris og ingen solceller.
+
+The client can compare that profile immediately. When information is missing,
+the tool returns one question at a time. To explore a change, ask the client to
+keep the current settings and show intro offers, compare fixed prices, or add
+an estimate of solar electricity sold to the grid.
+
+## Run locally
+
+Build and start the container from a checkout.
+
+```sh
+docker build -t stroemligning-mcp .
+docker run --rm -p 127.0.0.1:8000:8000 stroemligning-mcp
+```
+
+Connect a client that supports **Streamable HTTP** and **custom secret headers**.
+
+| Client setting | Value |
+| --- | --- |
+| Server URL | `http://127.0.0.1:8000/mcp` |
+| Secret header | `X-Stromligning-Api-Key` |
+| Header value | Your dedicated Strømligning API key |
+
+Create the key in [Strømligning’s API key settings](https://stromligning.dk/bruger/api-noegler).
+Store it in the client’s secret settings and send it on every MCP request.
+The server operator receives the raw credential. Use a deployment you trust
+and revoke the dedicated key when you disconnect.
+
+Run `curl --fail http://127.0.0.1:8000/healthz` to check the local service.
+The health check and the tool’s initial questions make no upstream requests.
+
+## What the prices include
+
+| Result group | Comparison basis |
+| --- | --- |
+| Variable | Supplier markups, subscriptions and applicable fees. The spot price, grid tariffs and electricity taxes are excluded. |
+| Fixed | Supplier costs including the fixed energy rate when available. Annual costs for shorter price periods are estimates. |
+| Solar | For a compatible buyback agreement, the tool adds export deductions and applicable fees when terms and export volume are known. Spot proceeds are excluded. |
+
+The tool ranks variable and fixed offers separately. Intro offers with
+unresolved conditions appear separately from confirmed matches. A contingent
+reward, such as a discount earned by submitting receipts, reduces the household
+cost only after its conditions are confirmed. If solar terms or export volume
+are missing, the tool shows available terms and uses the purchase price for
+ranking.
+
+## Tool input
+
+Call `compare_electricity` with an empty profile to start the questionnaire or
+send the facts you already know. Resend the full normalized profile with each
+answer or correction. Use DK1 west of the Great Belt and DK2 east of it.
+
+```json
+{
+  "profile": {
+    "annualImportKwh": 2300,
+    "region": "DK1",
+    "payment": "consumption",
+    "includeIntro": false,
+    "priceType": "variable",
+    "sellSolar": false,
+    "includeDiscounts": false,
+    "minScore": 80
+  }
+}
+```
+
+This profile corresponds to the [2,300 kWh website comparison](https://stromligning.dk/?forbrugsprofil=custom&forbrug=2300&sortering=price&aconto=nej&intro-tilbud=nej&rabataftaler=nej&vurdering=80) with
+intro offers disabled. In the 17 December 2026 browser check, the website
+and the MCP supplied with a captured API response agreed on the top three
+regular variable offers at whole-krone display precision.
+
+| Agreement | Annual supplier cost incl. VAT |
+| --- | ---: |
+| Åben | 212 DKK |
+| El til børspris + 6 øre/kWh | 231 DKK |
+| Rolig 0 – 209 kWh/md. | 300 DKK |
+
+The same check covered the DK2 fixed-price ranking and variable offers with
+2,000 kWh of solar exports. Catalogue prices and eligibility can change.
+
+## Deploy over HTTPS
+
+Build locally or pull an available image from
+`ghcr.io/simonottosen/stroemligning-mcp`. The workflow publishes a
+`sha-<commit>` tag on main and adds a version tag for releases tagged
+`v<version>`. To deploy the local build, bind the backend to loopback and
+allow your public hostname.
+
+```sh
+docker run -d --name stroemligning-mcp --restart unless-stopped \
+  -p 127.0.0.1:8000:8000 \
+  -e MCP_ALLOWED_HOSTS=mcp.example.com,127.0.0.1:8000 \
+  stroemligning-mcp
+```
+
+Point DNS at your proxy and terminate TLS there. This Caddy configuration forwards the MCP endpoint.
+
+```caddyfile
+mcp.example.com {
+    reverse_proxy /mcp 127.0.0.1:8000
+    respond 404
+}
+```
+
+Set your client’s URL to `https://mcp.example.com/mcp`. If it sends an
+`Origin` header, add the exact origin to `MCP_ALLOWED_ORIGINS`. Keep the
+proxy’s `Host`, `Origin`, and `X-Stromligning-Api-Key` headers intact on
+the upstream request. Disable header capture in logs and traces, or redact
+`X-Stromligning-Api-Key` and `Authorization`.
+
+## Develop and test
+
+Use Python 3.13 and uv.
+
+```sh
+uv sync --locked
+uv run --offline --no-sync python -m unittest discover -s tests -v
+uv run --locked python server.py
+```
+
+Offline tests cover catalogue parsing, filtering and ranking, and concurrent
+request credential isolation. CI also starts the non-root container and
+exercises the MCP protocol with external networking disabled.
+
+## Data attribution
+
+Data provided by Strømligning. [https://stromligning.dk](https://stromligning.dk)
+
+The server uses the [Strømligning API](https://stromligning.dk/api/docs/) and
+calculates VAT, rankings, and comparable solar fees locally. Strømligning’s
+data is licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/).
+Commercial use requires written permission from Strømligning.
